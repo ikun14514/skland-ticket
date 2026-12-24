@@ -202,37 +202,27 @@ def choose_sessions(c: st.Client, activity_id: str, date: str):
     logger.info("账号限 {} 人 / 场次限 {} 人 / 已占 {} 人", data.get("accountLimit"),
                 data.get("sessionLimit"), data.get("occupiedCount"))
     try:
-        ch = noneprompt.ListPrompt(
-            "请选择场次（回车确认，输入可过滤）",
+        chosen = noneprompt.CheckboxPrompt(
+            "请选择场次（↑↓ 移动，空格多选，回车确认）",
             choices=[noneprompt.Choice(_fmt_session(s), data=s) for s in sessions],
-            default_select=next((i for i, s in enumerate(sessions) if s.get("selectable")), 0),
+            default_select=[next((i for i, s in enumerate(sessions) if s.get("selectable")), 0)],
+            validator=lambda items: len(items) > 0,
+            error_message="请至少选择一个场次（按空格选中）",
         ).prompt()
     except noneprompt.CancelledError:
         return [], data
-    picked = [ch.data]
 
-    # 可选：多个备选场次
-    try:
-        extra = noneprompt.InputPrompt("备选场次 sessionId（逗号分隔，回车跳过）", default_text="").prompt() or ""
-    except noneprompt.CancelledError:
-        extra = ""
-    for sid in [x.strip() for x in extra.replace("，", ",").split(",") if x.strip()]:
-        hit = next((s for s in sessions if str(s.get("sessionId")) == sid), None)
-        if hit:
-            if not any(str(p.get("sessionId")) == sid for p in picked):
-                picked.append(hit)
-        else:
-            logger.warning("找不到场次 {}", sid)
-
-    order = [int(p.get("sessionId")) for p in picked if str(p.get("sessionId")).isdigit()]
-    picked.sort(key=lambda s: order.index(int(s["sessionId"])) if str(s.get("sessionId")).isdigit() else 999)
+    # 按当天场次的时间顺序排列，保证“下一个时间段”的切换顺序正确
+    picked = [ch.data for ch in chosen]
+    picked.sort(key=lambda s: next((i for i, x in enumerate(sessions) if x is s), 999))
     return picked, data
 
 
 # ---------------------------------------------------------------- race
 def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
              co_delay: float, duration: float, at: float) -> int:
-    """at: 0 = 立即；>0 = 该时间戳开抢"""
+    """at: 0 = 立即；>0 = 该时间戳开抢。
+    按所选时间段的顺序依次尝试；售罄或连续失败后自动切到下一个时间段。"""
     # 校时
     r = c.activity(activity_id)
     if r.get("code") == 0 and (r.get("data") or {}).get("serverTimeMs"):
@@ -259,12 +249,23 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
     t0 = time.time()
     n = 0
     alive = [s for s in sessions]
+    fails = 0            # 当前时间段连续异常次数
+    max_fails = 5        # 非拥挤/未开始的异常连续这么多次后切换
+    rounds = 0
+
+    def _next_alive():
+        return next((x for x in alive if x.get("_alive", True)), None)
+
     while time.time() - t0 < duration:
-        cand = [s for s in alive if s.get("_alive", True)]
-        if not cand:
-            logger.error("所有候选场次都不可约了")
-            return 1
-        s = cand[0]
+        s = _next_alive()
+        if s is None:
+            rounds += 1
+            logger.warning("第 {} 轮时间段已全部尝试完，重新从第一个开始（剩余 {:.1f}s）",
+                           rounds, max(0, duration - (time.time() - t0)))
+            for x in alive:
+                x["_alive"] = True
+            fails = 0
+            continue
         n += 1
         r = c.create_order(activity_id, [{"sessionId": str(s.get("sessionId")), "count": count}])
         code = r.get("code")
@@ -283,6 +284,10 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
             return 0
         if code == st.CODE_SOLD_OUT:
             s["_alive"] = False
+            fails = 0
+            nxt = _next_alive()
+            if nxt:
+                logger.info("该时间段售罄，自动切换下一个时间段: {}", _fmt_session(nxt))
             continue
         if code in (st.CODE_ACCOUNT_LIMIT, st.CODE_UNAVAILABLE, st.CODE_USER_BANNED):
             logger.error("终止: {}", msg)
@@ -292,6 +297,15 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
             continue
         if code == st.CODE_BUSY:
             time.sleep(co_delay + random.uniform(0, 0.15))
+            continue
+        fails += 1
+        if fails >= max_fails:
+            s["_alive"] = False
+            fails = 0
+            nxt = _next_alive()
+            if nxt:
+                logger.warning("该时间段连续失败 {} 次，自动切换下一个时间段: {}",
+                               max_fails, _fmt_session(nxt))
             continue
         time.sleep(co_delay)
 
