@@ -37,6 +37,17 @@ logger.add(os.path.join(BASE_DIR, "skland_tui.log"), level="DEBUG", encoding="ut
 
 LAST_FILE = os.path.join(BASE_DIR, "skland_tui_last.json")
 
+REPO_URL = "https://github.com/ikun14514/skland-ticket"
+
+
+def print_anti_fraud_notice():
+    """启动时展示防诈骗提醒，避免有人花钱买到免费开源项目"""
+    line = "=" * 72
+    print("\n" + line)
+    print("【防诈骗提醒】如果你是购买得到的此软件请退款，此软件免费开源")
+    print(f"GitHub: {REPO_URL}")
+    print(line + "\n")
+
 
 # ---------------------------------------------------------------- helpers
 def _ask_float(question: str, default: float) -> float:
@@ -516,6 +527,7 @@ def main() -> int:
    ___) |   <| | (_| | | | | (_| |     | |  | | . \  | |
   |____/|_|\_\_|\__,_|_| |_|\__,_|     |_| |___|_|\_\ |_|   森空岛 · 线下活动预约 TUI
 """.rstrip())
+    print_anti_fraud_notice()
     while True:
         try:
             action = noneprompt.ListPrompt(
