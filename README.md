@@ -100,20 +100,6 @@ python3 skland_tui.py
 
 > 注意区分：`hg_token` 是**鹰角通行证 token**（手机号登录时由 `as.hypergryph.com` 返回），与 `skland_session.json` 里的 `cred` / `token`（森空岛会话凭证）不是同一个东西。单独粘贴 `cred`（32 位字母数字）无法换取会话，需要完整提供 `cred` / `token` / `did`，或走手机号登录。
 
-手机号登录走的是鹰角账号：
-
-1. `POST as.hypergryph.com/user/auth/v2/token_by_phone_code`
-   `{"phone","code","appCode":"4ca99fa6b56cc2ba"}` → `data.token`
-   （密码：`POST as.hypergryph.com/user/auth/v1/token_by_phone_password`）
-2. `POST as.hypergryph.com/user/oauth2/v2/grant` `{token, appCode, type:0}` → `data.code`
-3. `POST zonai.skland.com/api/v1/user/auth/generate_cred_by_code` `{kind:1, code}`
-   → `data.cred` + `data.token`（签名 key）
-
-结果写入 `skland_session.json`。
-
-> 发验证码接口：`POST as.hypergryph.com/general/v1/send_phone_code` `{"phone","type":2}`
-> 若返回 `status 102`「发送频率太高」等一会儿再试。
-
 ### 3) 余票监控
 
 **命令行**：
@@ -201,29 +187,6 @@ skland_tui.exe
 ```
 （程序用“自身所在目录”找 `skland_session.json` / 日志，打包后会取 `sys.executable` 的目录）
 
-## 签名算法（逆向自 H5 `entry_index.js`）
-
-```
-msg  = path + (GET ? query : body) + timestamp
-       + '{"platform":"3","timestamp":"<ts>","dId":"<did>","vName":"1.0.0"}'
-sign = md5( hex( HMAC-SHA256(msg, key) ) )
-key  = SK_TOKEN_CACHE_KEY（WebView localStorage 的 token）
-```
-
-请求头：`cred` / `timestamp` / `sign` / `did` / `vname: 1.0.0` / `platform: 3`
-+ `origin: https://game.skland.com`、`x-requested-with: com.hypergryph.skland`。
-
-主要接口（`https://zonai.hypergryph.com`）：
-
-| 用途 | 请求 |
-|---|---|
-| 城市 | `GET /api/v1/ticket/cities` |
-| 活动列表 | `GET /api/v1/ticket/activities?cityId=1&pageToken=&pageSize=10` |
-| 活动详情 | `GET /api/v1/ticket/activity?activityId=…` |
-| 场次/余量 | `GET /api/v1/ticket/sessions?activityId=…&date=YYYY-MM-DD` |
-| 提交预约 | `POST /api/v1/ticket/order` `{"activityId":"…","sessions":[{"sessionId":"672","count":1}]}` |
-| 订单详情 | `GET /api/v1/ticket/order?orderNo=…` |
-
 ## 常见问题
 
 - **`10004` / `10003` 等 auth 错误** → token 过期，TUI 里重新登录（或重新进一次活动 H5 刷新）。
@@ -233,6 +196,7 @@ key  = SK_TOKEN_CACHE_KEY（WebView localStorage 的 token）
 - 报错排查：看 `skland_tui.log`（TUI 的 DEBUG 日志）。
 
 ## 许可证
+特别鸣谢：[ziantt/bhyg](https://github.com/ZianTT/BHYG_Legacy)  
 
 本项目采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）开源。
 
