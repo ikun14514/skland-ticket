@@ -336,19 +336,58 @@ def do_monitor():
         logger.info("已停止监控")
 
 
+def do_login_token():
+    """Token 登录：自动识别 cred/token/did 会话凭证或鹰角通行证 token"""
+    logger.info("支持：鹰角通行证 token，或 cred/token/did 会话凭证（JSON / key=value）")
+    try:
+        raw = noneprompt.InputPrompt("请粘贴 token 或会话凭证", is_password=True).prompt().strip()
+    except noneprompt.CancelledError:
+        return None
+    if not raw:
+        logger.error("输入为空")
+        return None
+
+    sess = st.load_session_from_text(raw)
+    if sess is not None:
+        st.save_session(sess)
+        logger.success("会话凭证已写入 {} (cred={}… token={}… did={})",
+                       st.SESSION_FILE, str(sess["cred"])[:8], str(sess["token"])[:8],
+                       "有" if sess.get("did") else "无")
+        if not sess.get("did"):
+            logger.warning("未提供 did，签名可能失败，建议补上 did")
+        return sess
+
+    try:
+        logger.info("识别为鹰角通行证 token，正在换取 cred / token / did……")
+        res = st.login_by_token(raw)
+    except Exception as e:
+        logger.error("token 登录失败: {}", repr(e))
+        logger.opt(exception=True).debug("token login traceback")
+        return None
+    s = res["session"]
+    logger.success("登录成功  cred={}…  token={}…", str(s.get("cred"))[:8], str(s.get("token"))[:8])
+    if not s.get("token"):
+        logger.warning("响应里没有 token 字段，原始返回: {}", str(res.get("raw"))[:300])
+    return s
+
+
 def do_login():
-    """手机号 + 密码 / 验证码 登录 → 写 skland_session.json"""
+    """手机号 + 密码 / 验证码 / Token 登录 → 写 skland_session.json"""
     try:
         method = noneprompt.ListPrompt(
             "登录方式",
             choices=[
                 noneprompt.Choice("手机号 + 密码", data="password"),
                 noneprompt.Choice("手机号 + 验证码", data="code"),
+                noneprompt.Choice("Token 登录", data="token"),
             ],
             default_select=0,
         ).prompt().data
     except noneprompt.CancelledError:
         return None
+
+    if method == "token":
+        return do_login_token()
 
     try:
         phone = noneprompt.InputPrompt(

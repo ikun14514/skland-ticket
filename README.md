@@ -76,12 +76,23 @@ python3 skland_tui.py
 ? 登录方式
 ❯ 手机号 + 密码
   手机号 + 验证码
+  Token 登录
 ? 手机号   (11 位校验)
    密码 → 隐藏输入 / 验证码 → 先发短信再输 6 位码
 → 登录成功  cred=… token=…
 ```
 
-登录走的是鹰角账号：
+**Token 登录**（免手机号验证，粘贴内容会自动识别格式）：
+
+- 鹰角通行证 token（`as.hypergryph.com` 登录返回的 `data.token`）→ 自动走 OAuth 换取 `cred` + 签名 `token` + `did`
+- 森空岛会话凭证 `cred` / `token` / `did`（从 App 或 H5 抓包/localStorage 获得）→ 直接写入 `skland_session.json`，支持 JSON、键值对或按空格/逗号分隔，例如：
+  ```
+  {"cred":"...","token":"...","did":"..."}
+  cred=... token=... did=...
+  ```
+  省略 `did` 时沿用现有会话里的 `did`；输入为隐藏回显，成功后只打印前 8 位。
+
+手机号登录走的是鹰角账号：
 
 1. `POST as.hypergryph.com/user/auth/v2/token_by_phone_code`
    `{"phone","code","appCode":"4ca99fa6b56cc2ba"}` → `data.token`

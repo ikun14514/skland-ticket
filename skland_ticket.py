@@ -33,6 +33,7 @@ import hashlib
 import hmac
 import json
 import random
+import re
 import sys
 import time
 import urllib.error
@@ -204,6 +205,43 @@ def _hg_token_to_session(hg_token: str) -> dict:
                  "did": sess.get("did") or DID})
     save_session(sess)
     return {"session": sess, "raw": d}
+
+
+def login_by_token(hg_token: str) -> dict:
+    """用鹰角通行证 token 换取森空岛 cred + 签名 token，并存盘"""
+    return _hg_token_to_session(hg_token.strip())
+
+
+def load_session_from_text(raw: str) -> dict | None:
+    """解析粘贴的会话凭证，支持 JSON / key=value / 逗号分隔；无法识别返回 None。
+    返回 None 表示输入不是会话凭证，应尝试当作鹰角通行证 token 处理。"""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    cred = token = did = ""
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            cred = str(obj.get("cred") or "")
+            token = str(obj.get("token") or "")
+            did = str(obj.get("did") or "")
+    except Exception:
+        pass
+    if not (cred and token):
+        parts = [p.strip() for p in re.split(r"[,，&;\s]+", raw) if p.strip()]
+        kv = {}
+        for p in parts:
+            m = re.match(r"^(cred|token|did)\s*[:=]\s*(.+)$", p, re.I)
+            if m:
+                kv[m.group(1).lower()] = m.group(2).strip().strip('"\'')
+        if kv:
+            cred, token, did = kv.get("cred", ""), kv.get("token", ""), kv.get("did", "")
+        elif len(parts) == 3 and all("=" not in p and ":" not in p for p in parts):
+            cred, token, did = parts
+    if not (cred and token):
+        return None
+    existing = load_session()
+    return {"cred": cred, "token": token, "did": did or existing.get("did") or DID}
 
 
 def login_by_password(phone: str, password: str) -> dict:
