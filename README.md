@@ -208,8 +208,14 @@ skland_tui.exe
   - **手动**：Actions → `release` → Run workflow，可选 `bump`（`auto` / `patch` / `minor` / `major`）或直接指定 `tag`（如 `v1.2.0`）
 - 版本按最新 `v*` tag 递增：`feat` → minor，`fix` → patch，破坏性提交（`!:`）→ major；`auto` 按上次 tag 以来的所有提交判断。
 
+## 致谢
+
+交互风格与 TUI 控件选型参考了 [ZianTT/BHYG_Legacy](https://github.com/ZianTT/BHYG_Legacy)
+（AGPL-3.0，Copyright © 2023-2024 ZianTT, FriendshipEnder）。
+
 ## 许可证
-特别鸣谢：[ziantt/bhyg](https://github.com/ZianTT/BHYG_Legacy)  
+
+Copyright (C) 2026 depthscaper
 
 本项目采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）开源。
 
