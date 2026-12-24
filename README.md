@@ -12,7 +12,7 @@
 | `skland_ticket.py` | 核心库：签名 / API Client / 登录 / `candidate_dates()`，也可直接当 CLI 用 |
 | `skland_tui.py` | 交互式 TUI（`noneprompt` + `loguru`，配色风格参考 BHYG_Legacy） |
 | `skland_monitor.py` | 余票监控（单独跑，或从 TUI 菜单进） |
-| `skland_session.json` | 登录态：`cred` / `token` / `did`（**含凭证，别外传**） |
+| `skland_session.json` | 登录态：`cred` / `token` / `did` / `hg_token`（**含凭证，别外传**） |
 | `skland_tui_last.json` | 上一次抢购的选择（活动/日期/场次/延迟…） |
 | `skland_order_result.json` | 预约成功时的原始返回（含 orderNo） |
 | `skland_tui.log` | TUI 文件日志（DEBUG，出错看这个） |
@@ -91,6 +91,12 @@ python3 skland_tui.py
   cred=... token=... did=...
   ```
   省略 `did` 时沿用现有会话里的 `did`；输入为隐藏回显，成功后只打印前 8 位。
+
+**本地保存 token，免验证码复用**：
+
+- 无论手机号登录还是 Token 登录，成功后都会把鹰角通行证 token 一并存进 `skland_session.json` 的 `hg_token` 字段（仍在 `.gitignore` 中，不会上传）。
+- 下次进入「Token 登录」会优先询问是否**使用本地已保存的鹰角 token**，确认后自动刷新 `cred` / `token` / `did`，无需再收短信验证码。
+- 如果 `cred` / `token` 缺失但本地有 `hg_token`，启动「开始预约」时也会自动用它恢复会话。
 
 手机号登录走的是鹰角账号：
 

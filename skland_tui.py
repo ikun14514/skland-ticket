@@ -337,15 +337,34 @@ def do_monitor():
 
 
 def do_login_token():
-    """Token 登录：自动识别 cred/token/did 会话凭证或鹰角通行证 token"""
-    logger.info("支持：鹰角通行证 token，或 cred/token/did 会话凭证（JSON / key=value）")
-    try:
-        raw = noneprompt.InputPrompt("请粘贴 token 或会话凭证", is_password=True).prompt().strip()
-    except noneprompt.CancelledError:
-        return None
+    """Token 登录：优先复用本地已保存的鹰角 token，否则粘贴新 token / 会话凭证"""
+    saved = st.saved_hg_token()
+    raw = ""
+    if saved:
+        try:
+            source = noneprompt.ListPrompt(
+                "Token 来源",
+                choices=[
+                    noneprompt.Choice("使用本地已保存的鹰角 token（免验证码刷新会话）", data="saved"),
+                    noneprompt.Choice("粘贴新的 token 或会话凭证", data="paste"),
+                ],
+                default_select=0,
+            ).prompt().data
+        except noneprompt.CancelledError:
+            return None
+        if source == "saved":
+            raw = saved
+            logger.info("使用本地已保存的鹰角 token 刷新会话……")
+
     if not raw:
-        logger.error("输入为空")
-        return None
+        logger.info("支持：鹰角通行证 token，或 cred/token/did 会话凭证（JSON / key=value）")
+        try:
+            raw = noneprompt.InputPrompt("请粘贴 token 或会话凭证", is_password=True).prompt().strip()
+        except noneprompt.CancelledError:
+            return None
+        if not raw:
+            logger.error("输入为空")
+            return None
 
     sess = st.load_session_from_text(raw)
     if sess is not None:
@@ -366,6 +385,8 @@ def do_login_token():
         return None
     s = res["session"]
     logger.success("登录成功  cred={}…  token={}…", str(s.get("cred"))[:8], str(s.get("token"))[:8])
+    if s.get("hg_token"):
+        logger.info("鹰角 token 已保存到本地，下次可直接复用")
     if not s.get("token"):
         logger.warning("响应里没有 token 字段，原始返回: {}", str(res.get("raw"))[:300])
     return s
@@ -424,6 +445,8 @@ def do_login():
 
     s = res["session"]
     logger.success("登录成功  cred={}…  token={}…", str(s.get("cred"))[:8], str(s.get("token"))[:8])
+    if s.get("hg_token"):
+        logger.info("鹰角 token 已保存到本地，下次可用「Token 登录」直接复用")
     if not s.get("token"):
         logger.warning("响应里没有 token 字段，原始返回: {}", str(res.get("raw"))[:300])
     return s
@@ -462,6 +485,14 @@ def main() -> int:
         break
 
     c = st.Client()
+    # 会话凭证缺失但本地存有鹰角 token 时，自动刷新，免验证码
+    if (not c.cred or not c.token) and st.saved_hg_token():
+        logger.info("会话缺失，用本地已保存的鹰角 token 自动登录……")
+        try:
+            st.login_by_token(st.saved_hg_token())
+            c = st.Client()
+        except Exception as e:
+            logger.warning("自动刷新失败: {}", repr(e))
     logger.info("会话: cred={}…  token={}…", str(c.cred)[:8], str(c.token)[:8])
 
     # 1) 城市

@@ -202,7 +202,7 @@ def _hg_token_to_session(hg_token: str) -> dict:
     d = c.get("data") or {}
     sess = load_session()
     sess.update({"cred": d.get("cred"), "token": d.get("token") or sess.get("token") or TOKEN,
-                 "did": sess.get("did") or DID})
+                 "did": sess.get("did") or DID, "hg_token": hg_token})
     save_session(sess)
     return {"session": sess, "raw": d}
 
@@ -241,7 +241,15 @@ def load_session_from_text(raw: str) -> dict | None:
     if not (cred and token):
         return None
     existing = load_session()
-    return {"cred": cred, "token": token, "did": did or existing.get("did") or DID}
+    out = {"cred": cred, "token": token, "did": did or existing.get("did") or DID}
+    if existing.get("hg_token"):
+        out["hg_token"] = existing["hg_token"]
+    return out
+
+
+def saved_hg_token() -> str:
+    """读取本地已保存的鹰角通行证 token（用于免验证码刷新会话）"""
+    return load_session().get("hg_token") or ""
 
 
 def login_by_password(phone: str, password: str) -> dict:
