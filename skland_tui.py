@@ -191,6 +191,43 @@ def choose_date(c: st.Client, activity_id: str, detail: dict) -> str | None:
         return None
 
 
+def _order_sessions(picked: list) -> list:
+    """确认场次尝试顺序：默认按时间顺序，也可让用户逐个选择自定义优先级。
+    取消时返回空列表。"""
+    if len(picked) <= 1:
+        return picked
+    try:
+        custom = noneprompt.ListPrompt(
+            "是否自定义尝试优先级？",
+            choices=[
+                noneprompt.Choice("按时间顺序（默认）", data=False),
+                noneprompt.Choice("自定义优先级（逐个选择顺序）", data=True),
+            ],
+            default_select=0,
+        ).prompt().data
+    except noneprompt.CancelledError:
+        return []
+
+    if not custom:
+        return picked
+
+    ordered = []
+    rest = list(picked)
+    while rest:
+        try:
+            ch = noneprompt.ListPrompt(
+                "请选择第 {} 优先级场次（↑↓ 移动，回车确认）".format(len(ordered) + 1),
+                choices=[noneprompt.Choice(_fmt_session(s), data=s) for s in rest],
+                default_select=0,
+            ).prompt()
+        except noneprompt.CancelledError:
+            return []
+        ordered.append(ch.data)
+        rest.remove(ch.data)
+    logger.info("自定义优先级: {}", " → ".join(str(s.get("sessionId")) for s in ordered))
+    return ordered
+
+
 def choose_sessions(c: st.Client, activity_id: str, date: str):
     r = c.sessions(activity_id, date)
     if r.get("code") != 0:
@@ -214,10 +251,10 @@ def choose_sessions(c: st.Client, activity_id: str, date: str):
     except noneprompt.CancelledError:
         return [], data
 
-    # 按当天场次的时间顺序排列，保证“下一个时间段”的切换顺序正确
+    # 默认按当天场次的时间顺序排列，可再逐个选择自定义优先级
     picked = [ch.data for ch in chosen]
     picked.sort(key=lambda s: next((i for i, x in enumerate(sessions) if x is s), 999))
-    return picked, data
+    return _order_sessions(picked), data
 
 
 # ---------------------------------------------------------------- race

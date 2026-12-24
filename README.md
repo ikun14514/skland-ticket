@@ -52,7 +52,12 @@ python3 skland_tui.py
                 （firstSessionStartAtTs ~ lastSessionStartAtTs 的区间）
                 选项带统计：2026-12-25 周五 · 11 场 · 可约 0 · 余 0
 请选择场次      场次 640 | 10:00-11:00 | 余 50 | 可约
-                （↑↓ 移动，空格多选多个时间段，回车确认；按时间顺序依次尝试）
+                （↑↓ 移动，空格多选多个时间段，回车确认）
+是否自定义尝试优先级？
+  ❯ 按时间顺序（默认）
+    自定义优先级（逐个选择顺序）
+  选「自定义」后会依次询问第 1 / 2 / … 优先级场次，每轮从剩余场次中单选；
+  尝试顺序即你选出的顺序，抢购时按此顺序依次下单、失败后切下一个
 下单请求延迟    秒，默认 0.35（每次 POST 之间的间隔，带随机抖动）
 最长抢购时长    秒，默认 300
 每场预约人数    默认 1
@@ -194,6 +199,14 @@ skland_tui.exe
 - **`10001 参数错误`（查场次）** → 日期格式要 `YYYY-MM-DD` 补零，请用日期列表选而不是手输。
 - **`22004 账号已达报名人次上限`** → 这个账号在该活动已约满。
 - 报错排查：看 `skland_tui.log`（TUI 的 DEBUG 日志）。
+
+## CI 与发版
+
+- `.github/workflows/build.yml`：push 到 `main` 或手动触发时，构建 Windows / Linux 的 `skland_tui` 与 `skland_monitor` 产物。
+- `.github/workflows/release.yml`：以下两种方式触发，自动打 tag、生成 Release Notes 并附带两个平台的可执行文件：
+  - **自动**：push 到 `main` 的提交中包含 Conventional Commit 格式的 `feat` / `fix`（含 `feat(scope):`、`fix!:` 等）
+  - **手动**：Actions → `release` → Run workflow，可选 `bump`（`auto` / `patch` / `minor` / `major`）或直接指定 `tag`（如 `v1.2.0`）
+- 版本按最新 `v*` tag 递增：`feat` → minor，`fix` → patch，破坏性提交（`!:`）→ major；`auto` 按上次 tag 以来的所有提交判断。
 
 ## 许可证
 特别鸣谢：[ziantt/bhyg](https://github.com/ZianTT/BHYG_Legacy)  

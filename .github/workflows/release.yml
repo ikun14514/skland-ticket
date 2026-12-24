@@ -1,0 +1,208 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: '版本递增方式（auto 根据提交类型判断；指定 tag 时忽略）'
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+      tag:
+        description: '指定版本号，如 v1.2.0（留空则自动计算）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      last: ${{ steps.version.outputs.last }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 检测本次 push 是否包含 feat / fix 提交
+        id: check
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          before="${{ github.event.before }}"
+          after="${{ github.event.after }}"
+          if [ -z "$before" ] || ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            range="HEAD^..HEAD"
+          else
+            range="${before}..${after}"
+          fi
+          git log --format='%s' "$range" > commits.txt
+          echo "本次推送的提交："
+          cat commits.txt
+          if grep -Eq '^(feat|fix)(\([^)]*\))?!?:' commits.txt; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 计算版本号
+        id: version
+        if: github.event_name == 'workflow_dispatch' || steps.check.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          last="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)"
+          if [ -z "$last" ]; then
+            last="v0.0.0"
+          fi
+          # 按「上次发布版本以来」的提交决定版本级别（手动触发与 push 触发一致）
+          if [ "$last" = "v0.0.0" ]; then
+            git log --format='%s' > commits.txt
+          else
+            git log --format='%s' "${last}..HEAD" > commits.txt
+          fi
+          IFS='.' read -r major minor patch <<< "${last#v}"
+          major=${major:-0}
+          minor=${minor:-0}
+          patch=${patch:-0}
+
+          custom_tag="${{ inputs.tag }}"
+          if [ -n "$custom_tag" ]; then
+            tag="$custom_tag"
+            case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+          else
+            bump="${{ inputs.bump || 'auto' }}"
+            if [ "$bump" = "auto" ]; then
+              if grep -Eq '^[a-z]+(\([^)]*\))?!:' commits.txt 2>/dev/null; then
+                bump="major"
+              elif grep -Eq '^feat(\([^)]*\))?!?:' commits.txt 2>/dev/null; then
+                bump="minor"
+              elif grep -Eq '^fix(\([^)]*\))?!?:' commits.txt 2>/dev/null; then
+                bump="patch"
+              else
+                # 手动触发且没有 feat/fix 提交时，默认发一个 patch 版本
+                bump="patch"
+              fi
+            fi
+            case "$bump" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+              *) echo "::error::未知的 bump 类型: $bump" >&2; exit 1 ;;
+            esac
+            tag="v${major}.${minor}.${patch}"
+          fi
+
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::标签 $tag 已存在，请换一个版本号" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "将发布版本：$tag（上一个版本：$last）"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            ext: .exe
+          - os: ubuntu-latest
+            name: linux
+            ext: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install deps
+        shell: bash
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build skland_tui
+        shell: bash
+        run: pyinstaller --onefile --name skland_tui --hidden-import skland_monitor --noconfirm --clean skland_tui.py
+      - name: Build skland_monitor
+        shell: bash
+        run: pyinstaller --onefile --name skland_monitor --noconfirm --clean skland_monitor.py
+      - name: Rename artifacts
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NAME: ${{ matrix.name }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          mv "dist/skland_tui${EXT}" "dist/skland_tui-${TAG}-${NAME}${EXT}"
+          mv "dist/skland_monitor${EXT}" "dist/skland_monitor-${TAG}-${NAME}${EXT}"
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist-release
+      - name: 生成 Release Notes
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          LAST: ${{ needs.prepare.outputs.last }}
+        run: |
+          if [ "$LAST" = "v0.0.0" ]; then
+            range="$(git rev-list --max-parents=0 HEAD)..HEAD"
+          else
+            range="${LAST}..HEAD"
+          fi
+          {
+            echo "## 变更（${LAST} → ${TAG}）"
+            echo ""
+            echo "### Features"
+            git log --format='- %s (%h)' "$range" | grep -E '^- feat(\([^)]*\))?!?:' || echo "- 无"
+            echo ""
+            echo "### Fixes"
+            git log --format='- %s (%h)' "$range" | grep -E '^- fix(\([^)]*\))?!?:' || echo "- 无"
+            echo ""
+            echo "### 其他"
+            git log --format='- %s (%h)' "$range" | grep -Ev '^- (feat|fix)(\([^)]*\))?!?:' || echo "- 无"
+          } > release_notes.md
+          cat release_notes.md
+      - name: 创建 tag 并发布 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file release_notes.md \
+            dist-release/*
