@@ -98,6 +98,8 @@ python3 skland_tui.py
 - 下次进入「Token 登录」会优先询问是否**使用本地已保存的鹰角 token**，确认后自动刷新 `cred` / `token` / `did`，无需再收短信验证码。
 - 如果 `cred` / `token` 缺失但本地有 `hg_token`，启动「开始预约」时也会自动用它恢复会话。
 
+> 注意区分：`hg_token` 是**鹰角通行证 token**（手机号登录时由 `as.hypergryph.com` 返回），与 `skland_session.json` 里的 `cred` / `token`（森空岛会话凭证）不是同一个东西。单独粘贴 `cred`（32 位字母数字）无法换取会话，需要完整提供 `cred` / `token` / `did`，或走手机号登录。
+
 手机号登录走的是鹰角账号：
 
 1. `POST as.hypergryph.com/user/auth/v2/token_by_phone_code`

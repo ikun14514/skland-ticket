@@ -13,8 +13,10 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import sys
 import time
+import urllib.error
 from datetime import datetime, timedelta
 
 import noneprompt
@@ -376,9 +378,26 @@ def do_login_token():
             logger.warning("未提供 did，签名可能失败，建议补上 did")
         return sess
 
+    # 常见误操作：把森空岛 cred（32 位字母数字）当成鹰角通行证 token
+    if re.fullmatch(r"[A-Za-z0-9]{32}", raw):
+        if raw == st.load_session().get("cred"):
+            logger.warning("这就是当前 skland_session.json 里已保存的 cred，无需重复登录")
+        else:
+            logger.error("这看起来是森空岛 cred（32 位字母数字），不是鹰角通行证 token；"
+                         "请粘贴完整的 cred/token/did 会话凭证，或用手机号登录")
+        return None
+
     try:
         logger.info("识别为鹰角通行证 token，正在换取 cred / token / did……")
         res = st.login_by_token(raw)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            logger.error("token 登录失败: 401 未授权 —— 粘贴的内容不是有效的鹰角通行证 token"
+                         "（cred / 签名 token 都不是鹰角 token；请走手机号登录，或粘贴完整 cred/token/did）")
+        else:
+            logger.error("token 登录失败: HTTP {}", e.code)
+        logger.opt(exception=True).debug("token login traceback")
+        return None
     except Exception as e:
         logger.error("token 登录失败: {}", repr(e))
         logger.opt(exception=True).debug("token login traceback")
