@@ -231,3 +231,9 @@ key  = SK_TOKEN_CACHE_KEY（WebView localStorage 的 token）
 - **`10001 参数错误`（查场次）** → 日期格式要 `YYYY-MM-DD` 补零，请用日期列表选而不是手输。
 - **`22004 账号已达报名人次上限`** → 这个账号在该活动已约满。
 - 报错排查：看 `skland_tui.log`（TUI 的 DEBUG 日志）。
+
+## 许可证
+
+本项目采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）开源。
+
+按 AGPL-3.0 要求，若你修改本项目并通过网络向用户提供交互服务，须向这些用户提供修改后版本的完整源代码；分发副本时亦须附带本许可证与相应源码。详见 `LICENSE` 全文。
