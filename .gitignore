@@ -1,0 +1,8 @@
+skland_session.json
+skland_tui.log
+skland_tui_last.json
+skland_order_result.json
+dist/
+build/
+__pycache__/
+*.spec

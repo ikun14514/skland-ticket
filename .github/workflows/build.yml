@@ -1,0 +1,32 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: ubuntu-latest
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install deps
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build skland_tui
+        run: pyinstaller --onefile --name skland_tui --hidden-import skland_monitor --noconfirm --clean skland_tui.py
+      - name: Build skland_monitor
+        run: pyinstaller --onefile --name skland_monitor --noconfirm --clean skland_monitor.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skland_tui-${{ matrix.name }}
+          path: dist/*
