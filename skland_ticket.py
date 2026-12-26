@@ -33,6 +33,8 @@ import hashlib
 import hmac
 import json
 import random
+import socket
+import struct
 import re
 import sys
 import time
@@ -147,6 +149,13 @@ class Client:
             return json.loads(raw)
         except Exception:
             return {"code": -1, "message": raw[:200]}
+
+    def sync_ntp(self, hosts=None, timeout: float = 3.0):
+        """NTP 校时，成功则更新 self.offset 并返回 (host, offset, rtt)"""
+        res = ntp_sync(hosts, timeout)
+        if res:
+            self.offset = res[1]
+        return res
 
     # ---- 业务接口 ----
     def activity(self, activity_id: str):
@@ -310,11 +319,48 @@ def ts2str(ts) -> str:
         return str(ts)
 
 
-def sync_time(c: Client, act: dict):
+NTP_HOSTS = ["ntp.aliyun.com", "ntp1.aliyun.com", "cn.pool.ntp.org",
+             "ntp.tuna.tsinghua.edu.cn", "time.cloudflare.com"]
+
+
+def ntp_query(host: str, timeout: float = 3.0):
+    """SNTP 单包查询（RFC 4330）。返回 (offset, rtt)：
+    offset = NTP时间 - 本地时间（已用收发中点抵消 RTT）"""
+    infos = socket.getaddrinfo(host, 123, socket.AF_INET, socket.SOCK_DGRAM)
+    ip = infos[0][4][0]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        t0 = time.time()
+        s.sendto(b"\x1b" + 47 * b"\0", (ip, 123))
+        data, _ = s.recvfrom(1024)
+        t3 = time.time()
+    if len(data) < 48:
+        raise OSError("NTP 回复太短")
+    secs, frac = struct.unpack("!II", data[40:48])
+    if secs == 0:
+        raise OSError("NTP 时间戳无效")
+    server = secs - 2208988800 + frac / 4294967296.0
+    return server - (t0 + t3) / 2.0, t3 - t0
+
+
+def ntp_sync(hosts=None, timeout: float = 3.0, tries: int = 2):
+    """依次试 NTP 服务器，返回 (host, offset, rtt) 或 None"""
+    for host in (hosts or NTP_HOSTS):
+        for _ in range(tries):
+            try:
+                off, rtt = ntp_query(host, timeout)
+                return host, off, rtt
+            except Exception:
+                continue
+    return None
+
+
+def sync_time(c: Client, act: dict, midpoint: float | None = None):
     """用活动详情里的 serverTimeMs 校时"""
     stm = act.get("serverTimeMs")
     if stm:
-        c.offset = float(stm) / 1000.0 - time.time()
+        base = midpoint if midpoint is not None else time.time()
+        c.offset = float(stm) / 1000.0 - base
         print(f"[*] 服务器时间 {ts2str(float(stm)/1000)}（偏移 {c.offset:+.2f}s）")
 
 
@@ -350,6 +396,7 @@ def main() -> int:
     ap.add_argument("--duration", type=float, default=300, help="最长抢多久（秒）")
     ap.add_argument("--info", action="store_true", help="只打印活动信息")
     ap.add_argument("--dry-run", action="store_true", help="只做 GET / 打印签名，不下单")
+    ap.add_argument("--ntp", action="store_true", help="用 NTP（UDP 123）校时，替代 serverTimeMs 校时")
     a = ap.parse_args()
 
     c = Client()
@@ -366,13 +413,23 @@ def main() -> int:
     if not a.activity:
         print("需要 --activity，或用 --list 查看活动"); return 2
 
-    # 1) 活动详情（顺便校时）
+    # 1) 活动详情（顺便校时：用收发中点抵消 RTT）
+    t_mid0 = time.time()
     r = c.activity(a.activity)
+    t_mid1 = time.time()
     if r.get("code") != 0:
         print("[!] 活动详情失败:", r)
         return 1
     act = r["data"]
-    sync_time(c, act)
+    sync_time(c, act, (t_mid0 + t_mid1) / 2)
+    if a.ntp:
+        res = ntp_sync()
+        if res:
+            host, off, rtt = res
+            c.offset = off
+            print(f"[*] NTP 校时 {host}: 偏移 {off:+.3f}s, rtt {rtt*1000:.0f}ms")
+        else:
+            print("[!] NTP 校时失败，沿用 serverTimeMs 的偏移")
     print(f"[*] 活动: {act.get('name')}")
     print(f"[*] 状态: {act.get('status')}  reserveStart={ts2str(act.get('reserveStartAtTs'))}"
           f"  remainStock={act.get('remainStock')}  precheck={act.get('precheck')}")

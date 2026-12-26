@@ -273,12 +273,23 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
              co_delay: float, duration: float, at: float) -> int:
     """at: 0 = 立即；>0 = 该时间戳开抢。
     按所选时间段的顺序依次尝试；售罄或连续失败后自动切到下一个时间段。"""
-    # 校时
+    # 校时：活动 serverTimeMs（收发中点抵消 RTT）
+    t0 = time.time()
     r = c.activity(activity_id)
+    t1 = time.time()
     if r.get("code") == 0 and (r.get("data") or {}).get("serverTimeMs"):
         stm = float(r["data"]["serverTimeMs"]) / 1000.0
-        c.offset = stm - time.time()
+        c.offset = stm - (t0 + t1) / 2
         logger.info("服务器时间 {}，本地偏移 {:+.2f}s", st.ts2str(stm), c.offset)
+
+    # NTP 校时（更准；UDP 123 不通就跳过）
+    ntp = st.ntp_sync()
+    if ntp:
+        host, off, rtt = ntp
+        logger.info("NTP 校时 {}: 偏移 {:+.3f}s，rtt {:.0f}ms", host, off, rtt * 1000)
+        c.offset = off
+    else:
+        logger.info("NTP 不可用，沿用 serverTimeMs 偏移")
 
     if at > 0:
         left = at - (time.time() + c.offset)
@@ -364,6 +375,19 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
 
 
 # ---------------------------------------------------------------- main
+def do_ntp():
+    """NTP 校时：查询本机时钟偏差"""
+    logger.info("NTP 校时中……")
+    res = st.ntp_sync()
+    if not res:
+        logger.error("NTP 校时失败（UDP 123 被挡？可用 --ntp 的 serverTimeMs 兜底）")
+        return
+    host, off, rtt = res
+    logger.success("NTP {}: 本地时钟偏差 {:+.3f}s，往返 {:.1f}ms", host, off, rtt * 1000)
+    logger.info("本机时间 {} → 校正后 {}", st.ts2str(time.time()),
+                st.ts2str(time.time() + off))
+
+
 def do_monitor():
     """余票监控：选城市 → 选活动 → 输入间隔 → 轮询"""
     c = st.Client()
@@ -535,6 +559,7 @@ def main() -> int:
                 choices=[
                     noneprompt.Choice("开始预约", data="book"),
                     noneprompt.Choice("余票监控", data="monitor"),
+                    noneprompt.Choice("NTP 校时", data="ntp"),
                     noneprompt.Choice("登录 / 切换账号", data="login"),
                     noneprompt.Choice("退出", data="quit"),
                 ],
@@ -549,6 +574,9 @@ def main() -> int:
             continue
         if action == "monitor":
             do_monitor()
+            continue
+        if action == "ntp":
+            do_ntp()
             continue
         break
 

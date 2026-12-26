@@ -47,6 +47,7 @@ python3 skland_tui.py
 ? 请选择操作
 ❯ 开始预约
   余票监控
+  NTP 校时
   登录 / 切换账号
   退出
 ```
@@ -147,6 +148,17 @@ python3 skland_ticket.py --list                              # 看活动列表
 python3 skland_ticket.py --activity <id> --info              # 活动详情
 python3 skland_ticket.py --activity <id> --at auto --date auto --sessions auto
 ```
+
+## NTP 校时
+
+抢购对时间很敏感，内置 SNTP（UDP 123）校时：
+
+- 库函数：`skland_ticket.ntp_sync()` → `(host, offset, rtt)`，`offset = NTP时间 - 本地时间`
+  （用 `getaddrinfo(AF_INET)` 解析 + 收发中点抵消 RTT；依次试 `ntp.aliyun.com`、`ntp1.aliyun.com`、`cn.pool.ntp.org`、`ntp.tuna.tsinghua.edu.cn`、`time.cloudflare.com`）
+- CLI：`python3 skland_ticket.py --activity <id> --info --ntp` 会给 `c.offset` 用 NTP 值
+- TUI：主菜单「**NTP 校时**」可随时查本地时钟偏差；`run_race()` 开始前会自动做一次 NTP 校时
+  （失败就退回活动详情 `serverTimeMs` 的偏移，且该校时已改成用请求收发中点抵消 RTT）
+- 代码里用 `c.offset`：`当前服务器时间 = time.time() + c.offset`
 
 ## 从源码构建
 
