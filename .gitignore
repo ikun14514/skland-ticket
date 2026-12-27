@@ -6,3 +6,4 @@ dist/
 build/
 __pycache__/
 *.spec
+skland_notify.json

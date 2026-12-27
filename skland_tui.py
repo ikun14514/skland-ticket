@@ -28,6 +28,7 @@ else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 import skland_ticket as st
+import skland_notify
 
 logger.remove()
 logger.add(sys.stderr, format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | {message}",
@@ -270,7 +271,7 @@ def choose_sessions(c: st.Client, activity_id: str, date: str):
 
 # ---------------------------------------------------------------- race
 def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
-             co_delay: float, duration: float, at: float) -> int:
+             co_delay: float, duration: float, at: float, act_name: str = "") -> int:
     """at: 0 = 立即；>0 = 该时间戳开抢。
     按所选时间段的顺序依次尝试；售罄或连续失败后自动切到下一个时间段。"""
     # 校时：活动 serverTimeMs（收发中点抵消 RTT）
@@ -338,6 +339,17 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
             order_no = (r.get("data") or {}).get("orderNo")
             logger.success("预约成功! orderNo = {}", order_no)
             try:
+                rn = skland_notify.notify(
+                    "森空岛 预约成功 ✅",
+                    f"### 森空岛 预约成功\n\n- 活动: {act_name or activity_id}\n"
+                    f"- 场次: {s.get('sessionId')}\n- orderNo: `{order_no}`\n\n"
+                    f"> {datetime.now():%Y-%m-%d %H:%M:%S}",
+                    short=f"orderNo={order_no} 场次 {s.get('sessionId')}")
+                logger.info("Server酱 推送: {}", "成功" if rn.get("ok") else
+                            f"失败 {rn.get('status')} {str(rn.get('body'))[:120]}")
+            except Exception as e:
+                logger.warning("Server酱 推送异常: {}", e)
+            try:
                 with open(os.path.join(BASE_DIR, "skland_order_result.json"), "w") as f:
                     json.dump(r, f, ensure_ascii=False)
             except Exception:
@@ -375,6 +387,45 @@ def run_race(c: st.Client, activity_id: str, sessions: list, count: int,
 
 
 # ---------------------------------------------------------------- main
+def do_notify():
+    """Server酱 Max：设置 SendKey + 发测试推送"""
+    k = skland_notify.get_sendkey()
+    if k:
+        logger.info("当前 SendKey: {}…（已配置）", k[:8])
+    else:
+        logger.warning("未配置 Server酱 Max SendKey（环境变量 SERVERCHAN_SENDKEY 或 skland_notify.json）")
+        try:
+            nk = noneprompt.InputPrompt(
+                "粘贴 Server酱 Max SendKey (scx-<uid>-...)，留空跳过").prompt().strip()
+        except noneprompt.CancelledError:
+            return
+        if not nk:
+            return
+        try:
+            skland_notify.parse_uid(nk)
+        except Exception as e:
+            logger.error("{}", e)
+            return
+        skland_notify.save_sendkey(nk)
+        k = nk
+        logger.success("已保存到 skland_notify.json")
+
+    try:
+        ans = noneprompt.ConfirmPrompt("发送一条测试推送？", default_choice=True).prompt()
+    except noneprompt.CancelledError:
+        return
+    if not ans:
+        return
+
+    res = skland_notify.scmax_send(
+        "森空岛 TUI 测试推送",
+        "### Server酱 Max 接入成功 ✅\n\n收到这条说明推送配置 OK。")
+    if res.get("ok"):
+        logger.success("推送已受理: {}", str(res.get("body"))[:120])
+    else:
+        logger.error("推送失败: {} {}", res.get("status"), str(res.get("body"))[:200])
+
+
 def do_ntp():
     """NTP 校时：查询本机时钟偏差"""
     logger.info("NTP 校时中……")
@@ -560,6 +611,7 @@ def main() -> int:
                     noneprompt.Choice("开始预约", data="book"),
                     noneprompt.Choice("余票监控", data="monitor"),
                     noneprompt.Choice("NTP 校时", data="ntp"),
+                    noneprompt.Choice("Server酱 推送", data="notify"),
                     noneprompt.Choice("登录 / 切换账号", data="login"),
                     noneprompt.Choice("退出", data="quit"),
                 ],
@@ -577,6 +629,9 @@ def main() -> int:
             continue
         if action == "ntp":
             do_ntp()
+            continue
+        if action == "notify":
+            do_notify()
             continue
         break
 
@@ -684,7 +739,7 @@ def main() -> int:
     except Exception:
         pass
 
-    return run_race(c, activity_id, sessions, count, co_delay, duration, at)
+    return run_race(c, activity_id, sessions, count, co_delay, duration, at, detail.get("name") or "")
 
 
 if __name__ == "__main__":

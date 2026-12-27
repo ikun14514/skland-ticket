@@ -24,8 +24,19 @@ import time
 from datetime import datetime
 
 import skland_ticket as st
+import skland_notify
 
 BEEP = "\a"
+
+
+def _push(title, desp, short=None):
+    """Server酱 Max 推送（失败不影响主流程）"""
+    try:
+        res = skland_notify.notify(title, desp, short=short)
+        print("    [推送]", "OK" if res.get("ok") else
+              f"FAIL {res.get('status')} {str(res.get('body'))[:120]}")
+    except Exception as e:
+        print("    [推送] 异常:", e)
 
 
 def fetch_snapshot(c: st.Client, activity_id: str):
@@ -81,6 +92,12 @@ def monitor(c: st.Client, activity_id: str, interval: float = 15.0, once: bool =
                 if not was_hot:
                     sys.stdout.write(BEEP * 3)
                     sys.stdout.flush()
+                    hots = "\n".join(f"- {d} · 场次 {s.get('sessionId')} · 余 {s.get('remain')}"
+                                     for d, s in hot)
+                    _push("森空岛 有票了！",
+                          f"### 森空岛 有票了 🎫\n\n**{detail.get('name')}**\n\n{hots}\n\n"
+                          f"> {datetime.now():%Y-%m-%d %H:%M:%S}",
+                          short=f"有票了！{len(hot)} 个场次可约")
                 print(f"  ★★★ 有票了！{len(hot)} 个可约场次 ★★★")
                 for d, s in hot:
                     print(f"    [{d}] 场次 {s.get('sessionId')} 余 {s.get('remain')}")
@@ -92,7 +109,13 @@ def monitor(c: st.Client, activity_id: str, interval: float = 15.0, once: bool =
                                            [{"sessionId": str(s.get("sessionId")), "count": count}])
                         print("    -> 下单:", json.dumps(r, ensure_ascii=False)[:200])
                         if r.get("code") == 0:
-                            print("    [√] 预约成功 orderNo =", (r.get("data") or {}).get("orderNo"))
+                            ono = (r.get("data") or {}).get("orderNo")
+                            print("    [√] 预约成功 orderNo =", ono)
+                            _push("森空岛 预约成功 ✅",
+                                  f"### 森空岛 预约成功\n\n- 活动: {detail.get('name')}\n"
+                                  f"- 场次: {s.get('sessionId')}\n- orderNo: `{ono}`\n\n"
+                                  f"> {datetime.now():%Y-%m-%d %H:%M:%S}",
+                                  short=f"orderNo={ono}")
                             return 0
                         if r.get("code") in (st.CODE_ACCOUNT_LIMIT, st.CODE_UNAVAILABLE, st.CODE_USER_BANNED):
                             print("    [x] 终止:", r.get("message"))

@@ -21,6 +21,7 @@
 | `skland_ticket.py` | 核心库：签名 / API Client / 登录 / `candidate_dates()`，也可直接当 CLI 用 |
 | `skland_tui.py` | 交互式 TUI（`noneprompt` + `loguru`，配色风格参考 BHYG_Legacy） |
 | `skland_monitor.py` | 余票监控（单独跑，或从 TUI 菜单进） |
+| `skland_notify.py` | Server酱 Max 推送（预约成功 / 有票提醒） |
 | `skland_session.json` | 登录态：`cred` / `token` / `did` / `hg_token`（**含凭证，别外传**） |
 | `skland_tui_last.json` | 上一次抢购的选择（活动/日期/场次/延迟…） |
 | `skland_order_result.json` | 预约成功时的原始返回（含 orderNo） |
